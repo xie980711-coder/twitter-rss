@@ -2,7 +2,7 @@ thsottiaux
 OpenAI
 sama
 AnthropicAI
-lmarena_ai
+arena
 ArtificialAnlys
 simonw
 karpathy
