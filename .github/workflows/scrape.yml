@@ -1,9 +1,8 @@
 name: Scrape Twitter feeds
-
 on:
-  schedule:
-    # every 15 minutes (GitHub may delay 10-30 min during peak)
-    - cron: '*/15 * * * *'
+  schedule:    
+# every 15 minutes (GitHub may delay 10-30 min during peak)
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:        # manual trigger
   push:
     branches: [main]
@@ -11,140 +10,22 @@ on:
       - 'scraper.py'
       - 'users.txt'
       - '.github/workflows/scrape.yml'
-
 permissions:
   contents: write
   pages: write
   id-token: write
-
 concurrency:
-  group: pages
-  # 必须 true。2026-08-11 事故:08-06 一个 schedule run 卡在 status=waiting
-  # (等 github-pages 环境部署) 长达 5 天,死死占住本 group。它既不算 in_progress
-  # 也不算 queued,后续每个 run 只能 pending 排队再被顶掉 → 整条早报线静默瘫痪,
-  # 不报错、不告警、feed 直接 404。设为 true 后,新 run 会自动挤掉卡死的旧 run,
-  # 这个死锁不可能再发生。
+  group: pages  
+# 必须 true。2026-08-11 事故:08-06 一个 schedule run 卡在 status=waiting  
+# (等 github-pages 环境部署) 长达 5 天,死死占住本 group。它既不算 in_progress  
+# 也不算 queued,后续每个 run 只能 pending 排队再被顶掉 → 整条早报线静默瘫痪,  
+# 不报错、不告警、feed 直接 404。设为 true 后,新 run 会自动挤掉卡死的旧 run,  
+# 这个死锁不可能再发生。
   cancel-in-progress: true
-
 jobs:
   scrape:
-    runs-on: ubuntu-latest
-    # 兜底:任何一步挂住最多 20 分钟就失败退出,不会无限占住 concurrency group
+    runs-on: ubuntu-latest    
+# 兜底:任何一步挂住最多 20 分钟就失败退出,不会无限占住 concurrency group
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-
-      - name: Install deps
-        run: pip install -r requirements.txt
-
-      - name: Hydrate feeds/ from last published Pages
-        # Brings the previously-deployed feed xml/json files into the runner
-        # so scraper.py and accumulate.py can merge them with the fresh fetch,
-        # accumulating history across runs.
-        #
-        # Important: if a feed file is ALREADY in the repo (committed), keep
-        # it — the committed version is authoritative (e.g. deep twscraper
-        # backfill snapshots) and must not be overwritten by the shallower
-        # Pages-served version that hasn't caught up yet.
-        run: |
-          mkdir -p feeds
-          BASE="https://melroseee-e.github.io/twitter-rss"
-          download_if_missing() {
-            local name="$1" ext="$2"
-            if [ -s "feeds/${name}.${ext}" ]; then
-              echo "  keep committed feeds/${name}.${ext} ($(wc -c < "feeds/${name}.${ext}")B)"
-              return 0
-            fi
-            curl -sL --max-time 40 --retry 2 -o "feeds/${name}.${ext}" \
-              "${BASE}/${name}.${ext}" || return 0
-            if ! grep -qE "<(rss|entry)|^\\{" "feeds/${name}.${ext}" 2>/dev/null; then
-              rm -f "feeds/${name}.${ext}"
-            else
-              echo "  hydrated feeds/${name}.${ext} ($(wc -c < "feeds/${name}.${ext}")B)"
-            fi
-          }
-          # Twitter users (.xml + .json)
-          while IFS= read -r line; do
-            u=$(echo "$line" | awk '{print $1}')
-            [ -z "$u" ] && continue
-            [[ "$u" =~ ^# ]] && continue
-            download_if_missing "$u" xml
-            download_if_missing "$u" json
-          done < users.txt
-          # Accumulated external feeds (.xml only)
-          while IFS= read -r line; do
-            name=$(echo "$line" | awk '{print $1}')
-            [ -z "$name" ] && continue
-            [[ "$name" =~ ^# ]] && continue
-            download_if_missing "$name" xml
-          done < accumulate.txt
-          # Custom-scraped feeds that also need history preserved across runs
-          # (rebuilt by arxiv_search.py — needs the previous on-disk file to
-          # merge new arXiv results with older accumulated entries).
-          download_if_missing quant-llm xml
-          ls -la feeds/ | head -40
-
-      - name: Run Twitter scraper
-        run: python3 scraper.py
-
-      - name: Run accumulator (podcast / AI / crypto mirrors)
-        env:
-          RSSHUB_KEY: ${{ secrets.RSSHUB_KEY }}
-        run: python3 accumulate.py
-
-      - name: Run arXiv search queries (cs.LG quant filter)
-        run: python3 arxiv_search.py
-
-      - name: Merge grouped feeds (e.g. ai-funding)
-        # Rebuilds each merged feed fresh from the just-accumulated source
-        # feeds on disk. No hydration needed — sources already hold history.
-        run: python3 merge_feeds.py
-
-      - name: Build Pages site (index + feeds)
-        run: |
-          mkdir -p _site
-          cp -r feeds/* _site/ 2>/dev/null || true
-          {
-            echo '<!doctype html><meta charset=utf-8><title>Twitter RSS</title>'
-            echo '<style>body{font-family:system-ui;max-width:720px;margin:2rem auto;padding:0 1rem}li{margin:.3rem 0}code{background:#f3f3f3;padding:.1em .4em;border-radius:3px}</style>'
-            echo '<h1>Twitter → RSS / JSON Feed</h1>'
-            echo '<p>Powered by xcancel.com. Auto-refresh every 15 min via GitHub Actions.</p>'
-            echo '<ul>'
-            for f in _site/*.xml; do
-              [ -e "$f" ] || continue
-              name=$(basename "$f" .xml)
-              echo "<li><strong>@$name</strong> — <a href=\"$name.xml\">RSS</a> · <a href=\"$name.json\">JSON Feed</a></li>"
-            done
-            echo '</ul>'
-          } > _site/index.html
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-
-  deploy:
-    needs: scrape
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      # Pages 把 pages_build_version(=GITHUB_SHA) 当部署身份。本仓库 feeds
-      # 不进 git,HEAD 可以连续很多天不变,于是每次 deploy 都报 success,
-      # 线上 XML 其实不更新。2026-08-17 整站 last-modified 冻住,橘鸦停在 8/16。
-      # 用 run_id 派生一个 40 位 hex,保证每次部署都是新版本。
-      - name: Unique Pages build version
-        run: |
-          python3 - <<'PY' >> "$GITHUB_ENV"
-          import hashlib, os
-          print("GITHUB_SHA=" + hashlib.sha1(os.environ["RID"].encode()).hexdigest())
-          PY
-        env:
-          RID: ${{ github.run_id }}-${{ github.run_attempt }}-${{ github.run_number }}
-      - id: deployment
-        uses: actions/deploy-pages@v4
