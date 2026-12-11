@@ -73,7 +73,8 @@ def main():
         from scraper import USERS_FILE, _parse_users_file
 
         users = {h for h, _, _ in _parse_users_file(USERS_FILE)}
-        data = unpack(os.environ.get("PUBLIC_SNAPSHOT", ""), users, datetime.now(timezone.utc))
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+        data = unpack(event.get("inputs", {}).get("public_snapshot", ""), users, datetime.now(timezone.utc))
         args.output.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         print(f"Validated fresh collector snapshot for {len(data['accounts'])}/{len(users)} accounts")
     except (KeyError, TypeError, ValueError, binascii.Error, zlib.error) as error:

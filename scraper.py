@@ -924,6 +924,7 @@ def process_user(
     public_only: bool = False,
     public_backfill: Optional[list[dict]] = None,
     verified_snapshot: bool = False,
+    outcome: Optional[dict] = None,
 ) -> bool:
     htmls = [] if public_only else fetch_timeline_htmls(user, client, max_days=max_days)
     profile: Optional[ProfileMeta] = None
@@ -948,6 +949,13 @@ def process_user(
             f"(per-source new: {per_source})"
         )
     public_entries = public_source.fetch(user, client) if public_source else []
+    if outcome is not None:
+        outcome.update(
+            direct_posts=len(public_entries),
+            mirror_posts=len(entries),
+            provided_posts=len(public_backfill or []) if verified_snapshot else 0,
+            added_posts=0,
+        )
     if not entries and not public_entries and not public_backfill:
         log.warning(f"{user}: 0 entries parsed")
         return False
@@ -1030,6 +1038,8 @@ def process_user(
     st["seen_ids"] = (new_ids + st["seen_ids"])[:1000]
     save_state(user, st)
     added = len({e.id for e in new_batch} - (archived_xml_ids | archived_json_ids))
+    if outcome is not None:
+        outcome["added_posts"] = added
     log.info("%s: %s previously unseen post IDs", user, added)
     return True
 
@@ -1075,6 +1085,8 @@ def main():
                     help="read logged-out X profiles without contacting the mirror")
     ap.add_argument("--snapshot-only", type=Path,
                     help="merge a verified collector snapshot without fetching X or a mirror")
+    ap.add_argument("--status-report", type=Path,
+                    help="write per-account source coverage and latest stored post")
     args = ap.parse_args()
 
     logging.basicConfig(
@@ -1103,6 +1115,7 @@ def main():
     FEEDS_DIR.mkdir(parents=True, exist_ok=True)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
 
+    outcomes = {}
     with httpx.Client(http2=True) as client:
         public_source = None if args.snapshot_only else PublicXProfiles()
         public_backfill = load_public_backfill(args.snapshot_only or PUBLIC_BACKFILL)
@@ -1117,15 +1130,35 @@ def main():
                 tags.append("no_replies")
             label = f"{handle} ({', '.join(tags)})"
             log.info(f"--- processing {label} ---")
-            if process_user(
+            outcome: dict = {}
+            checked = process_user(
                 handle, client, max_days=max_days, no_replies=no_replies,
                 public_source=public_source, public_only=args.public_only or bool(args.snapshot_only),
                 public_backfill=public_backfill.get(handle),
                 verified_snapshot=bool(args.snapshot_only),
-            ):
-                ok += 1
+                outcome=outcome,
+            )
+            ok += checked
+            if args.status_report:
+                oldest = datetime.min.replace(tzinfo=timezone.utc)
+                latest = max(map(_rss_item_pubdate, _existing_xml_items(handle)), default=oldest)
+                outcomes[handle] = {
+                    **outcome,
+                    "checked": checked,
+                    "latest_post_at": latest.isoformat() if latest != oldest else None,
+                }
             if not args.snapshot_only:
                 time.sleep(random.uniform(1.0, 3.0))
+    if args.status_report and ok:
+        args.status_report.parent.mkdir(parents=True, exist_ok=True)
+        report = {
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+            "mode": "collector" if args.snapshot_only else "direct" if args.public_only else "mixed",
+            "checked": ok,
+            "total": len(configs),
+            "accounts": outcomes,
+        }
+        args.status_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     log.info(f"done: {ok}/{len(configs)} users ok")
     if ok == 0:
         log.error("No subscriptions refreshed; refusing to publish an empty refresh.")
