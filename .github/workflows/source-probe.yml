@@ -1,0 +1,61 @@
+name: Check direct X access
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/source-probe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: X access on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-15, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install parser dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Read public X pages without signing in
+        shell: bash
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timezone
+          import json
+          import time
+          import httpx
+          from scraper import parse_public_x_profile
+
+          accounts = ("rowancheung", "N1njaCodex", "theo")
+          usable = 0
+          with httpx.Client(timeout=12, follow_redirects=False) as client:
+              for account in accounts:
+                  response = client.get(
+                      f"https://x.com/{account}", headers={"User-Agent": "Mozilla/5.0"}
+                  )
+                  if response.status_code in (403, 429):
+                      print(json.dumps({"account": account, "http": response.status_code,
+                                        "result": "stopped_on_source_restriction"}))
+                      break
+                  entries = parse_public_x_profile(response.text, account) if response.status_code == 200 else []
+                  latest = max((item.published for item in entries), default=None)
+                  usable += bool(entries)
+                  print(json.dumps({"account": account, "http": response.status_code,
+                                    "post_count": len(entries),
+                                    "latest_utc": latest.isoformat() if latest else None}))
+                  time.sleep(1)
+          if usable != len(accounts):
+              raise SystemExit(f"Direct X access verified for {usable}/{len(accounts)} sample accounts")
+          PY
