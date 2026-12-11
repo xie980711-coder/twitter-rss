@@ -923,6 +923,7 @@ def process_user(
     public_source: Optional[PublicXProfiles] = None,
     public_only: bool = False,
     public_backfill: Optional[list[dict]] = None,
+    verified_snapshot: bool = False,
 ) -> bool:
     htmls = [] if public_only else fetch_timeline_htmls(user, client, max_days=max_days)
     profile: Optional[ProfileMeta] = None
@@ -999,7 +1000,8 @@ def process_user(
         log.info("[public-backfill] %s: %s missing original posts", user, backfill_count)
     entries.extend(public_additions)
     log.info("[public-x] %s: %s preview posts to merge", user, len(public_additions))
-    if not entries and public_entries and old_xml_items and old_json_items:
+    checked = public_entries or (verified_snapshot and public_backfill)
+    if not entries and checked and old_xml_items and old_json_items:
         log.info("%s: public profile checked; all visible posts already archived", user)
         return True
     if not entries:
@@ -1071,6 +1073,8 @@ def main():
     ap.add_argument("--verbose", "-v", action="store_true")
     ap.add_argument("--public-only", action="store_true",
                     help="read logged-out X profiles without contacting the mirror")
+    ap.add_argument("--snapshot-only", type=Path,
+                    help="merge a verified collector snapshot without fetching X or a mirror")
     args = ap.parse_args()
 
     logging.basicConfig(
@@ -1100,8 +1104,8 @@ def main():
     STATE_DIR.mkdir(parents=True, exist_ok=True)
 
     with httpx.Client(http2=True) as client:
-        public_source = PublicXProfiles()
-        public_backfill = load_public_backfill(PUBLIC_BACKFILL)
+        public_source = None if args.snapshot_only else PublicXProfiles()
+        public_backfill = load_public_backfill(args.snapshot_only or PUBLIC_BACKFILL)
         ok = 0
         for handle, max_days, no_replies in configs:
             tags = []
@@ -1115,11 +1119,13 @@ def main():
             log.info(f"--- processing {label} ---")
             if process_user(
                 handle, client, max_days=max_days, no_replies=no_replies,
-                public_source=public_source, public_only=args.public_only,
+                public_source=public_source, public_only=args.public_only or bool(args.snapshot_only),
                 public_backfill=public_backfill.get(handle),
+                verified_snapshot=bool(args.snapshot_only),
             ):
                 ok += 1
-            time.sleep(random.uniform(1.0, 3.0))
+            if not args.snapshot_only:
+                time.sleep(random.uniform(1.0, 3.0))
     log.info(f"done: {ok}/{len(configs)} users ok")
     if ok == 0:
         log.error("No subscriptions refreshed; refusing to publish an empty refresh.")
