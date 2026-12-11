@@ -10,6 +10,11 @@ on:
         description: Optional snapshot from a separate public X collector
         required: false
         type: string
+      include_mirror:
+        description: Also check the public mirror for replies
+        required: false
+        default: false
+        type: boolean
   push:
     branches: [main]
     paths:
@@ -100,14 +105,14 @@ jobs:
           ls -la feeds/ | head -40
 
       - name: Run Twitter scraper
-        env:
-          PUBLIC_SNAPSHOT: ${{ inputs.public_snapshot }}
         run: |
-          if [ -n "$PUBLIC_SNAPSHOT" ]; then
+          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.public_snapshot != '' }}" = true ]; then
             python3 snapshot_payload.py unpack collector-snapshot.json
-            python3 scraper.py --snapshot-only collector-snapshot.json
+            python3 scraper.py --snapshot-only collector-snapshot.json --status-report _site/_health/status.json
+          elif [ "${{ github.event_name == 'workflow_dispatch' && inputs.include_mirror == true }}" = true ]; then
+            python3 scraper.py --status-report _site/_health/status.json
           else
-            python3 scraper.py
+            python3 scraper.py --public-only --status-report _site/_health/status.json
           fi
 
       - name: Run accumulator (podcast / AI / crypto mirrors)
@@ -162,7 +167,7 @@ jobs:
             echo '<!doctype html><meta charset=utf-8><title>Twitter RSS</title>'
             echo '<style>body{font-family:system-ui;max-width:720px;margin:2rem auto;padding:0 1rem}li{margin:.3rem 0}code{background:#f3f3f3;padding:.1em .4em;border-radius:3px}</style>'
             echo '<h1>Twitter → RSS / JSON Feed</h1>'
-            echo '<p>Powered by xcancel.com. Auto-refresh every 15 min via GitHub Actions.</p>'
+            echo '<p><a href="_health/status.json">Feed check status</a></p>'
             echo '<ul>'
             for f in _site/*.xml; do
               [ -e "$f" ] || continue
