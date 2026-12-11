@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Twitter/X user timeline → RSS feed via xcancel.com.
+Twitter/X user timeline → RSS from the mirror and public X profiles.
 
 Usage:
     python3 scraper.py                      # run for all users in users.txt
@@ -37,13 +37,11 @@ USERS_FILE = ROOT / "users.txt"
 
 XCANCEL_BASES = [
     "https://nitter.tiekoetter.com",
-    "https://xcancel.com",
 ]
 # Two timeline variants per instance give us cache-key diversity:
 # /<user>           → main profile (own tweets + retweets)
 # /<user>/with_replies → same + replies; cached separately by Nitter.
 XCANCEL_PATHS = ["/{user}", "/{user}/with_replies"]
-JINA_PREFIX = "https://r.jina.ai/"
 
 UAS = [
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
@@ -276,18 +274,72 @@ def fetch_timeline_htmls(
     return out
 
 
-def fetch_via_jina(user: str, client: httpx.Client) -> Optional[str]:
-    """Fallback: ask Jina Reader to render xcancel as markdown."""
-    url = f"{JINA_PREFIX}https://xcancel.com/{user}"
-    try:
-        r = client.get(url, headers={"User-Agent": _ua(), "Accept": "text/plain"}, timeout=60)
-        if r.status_code == 200 and len(r.text) > 500:
-            log.info(f"[jina] {user}: OK ({len(r.text)} bytes)")
-            return r.text
-        log.warning(f"[jina] {user}: HTTP {r.status_code}")
-    except Exception as e:
-        log.warning(f"[jina] {user}: {e}")
-    return None
+def parse_public_x_profile(html: str, user: str) -> list[Entry]:
+    """Read the original post previews X renders to logged-out visitors."""
+    soup = BeautifulSoup(html, "html.parser")
+    now = datetime.now(timezone.utc)
+    entries: dict[str, Entry] = {}
+    for article in soup.select("article"):
+        # The first direct post permalink belongs to this article. Links from
+        # quoted/nested articles must not be attributed to the profile owner.
+        post_link = None
+        for link in article.select("a[href]"):
+            if link.find_parent("article") is not article:
+                continue
+            post_link = re.fullmatch(r"/([A-Za-z0-9_]{1,15})/status/(\d{15,19})", link["href"])
+            if post_link:
+                break
+        if not post_link or post_link[1].casefold() != user.casefold():
+            continue
+        body = article.select_one(".whitespace-pre-wrap")
+        if body is None or body.find_parent("article") is not article:
+            continue
+        text = body.get_text().strip()
+        if not text:
+            continue
+        post_id = post_link[2]
+        published = datetime.fromtimestamp(((int(post_id) >> 22) + 1288834974657) / 1000, timezone.utc)
+        if published > now + timedelta(minutes=5):
+            continue
+        # This source is a preview. Keep the original permalink and escape
+        # the text instead of copying HTML from the upstream page.
+        safe_preview = escape(text).replace("\n", "<br>")
+        entries.setdefault(post_id, Entry(
+            id=post_id, url=f"https://x.com/{user}/status/{post_id}",
+            author_handle=user, author_name=post_link[1],
+            text=text, html=f"<p>{safe_preview}</p>", published=published,
+            categories=_extract_categories(text),
+        ))
+    return list(entries.values())
+
+
+class PublicXProfiles:
+    """Fetch guest profiles once each and stop using the source if blocked."""
+
+    def __init__(self):
+        self.blocked = False
+
+    def fetch(self, user: str, client: httpx.Client) -> list[Entry]:
+        if self.blocked:
+            return []
+        try:
+            response = client.get(
+                f"https://x.com/{user}", headers={"User-Agent": "Mozilla/5.0"},
+                timeout=8, follow_redirects=False,
+            )
+        except httpx.HTTPError as exc:
+            log.warning("[public-x] %s: %s", user, type(exc).__name__)
+            return []
+        if response.status_code in (403, 429):
+            self.blocked = True
+            log.warning("[public-x] HTTP %s; stopping direct requests for this run", response.status_code)
+            return []
+        if response.status_code != 200:
+            log.warning("[public-x] %s: HTTP %s", user, response.status_code)
+            return []
+        entries = parse_public_x_profile(response.text, user)
+        log.info("[public-x] %s: %s guest posts read", user, len(entries))
+        return entries
 
 
 _DATE_RE = re.compile(r"([A-Za-z]{3}) (\d{1,2}), (\d{4}) · (\d{1,2}):(\d{2}) ([AP]M) UTC")
@@ -721,7 +773,7 @@ def _existing_json_items(user: str) -> list[dict]:
     if not p.exists():
         return []
     try:
-        return json.loads(p.read_text()).get("items", []) or []
+        return json.loads(p.read_text(encoding="utf-8")).get("items", []) or []
     except Exception as e:
         log.warning(f"{user}: could not read existing json ({e}); starting fresh")
         return []
@@ -851,8 +903,10 @@ def process_user(
     *,
     max_days: Optional[int] = None,
     no_replies: bool = False,
+    public_source: Optional[PublicXProfiles] = None,
+    public_only: bool = False,
 ) -> bool:
-    htmls = fetch_timeline_htmls(user, client, max_days=max_days)
+    htmls = [] if public_only else fetch_timeline_htmls(user, client, max_days=max_days)
     profile: Optional[ProfileMeta] = None
     entries: list[Entry] = []
     if htmls:
@@ -874,13 +928,8 @@ def process_user(
             f"{user}: scraped {len(entries)} entries from {len(htmls)} sources "
             f"(per-source new: {per_source})"
         )
-    else:
-        md = fetch_via_jina(user, client)
-        if not md:
-            log.error(f"{user}: all sources failed")
-            return False
-        entries = parse_jina_markdown(md, user)
-    if not entries:
+    public_entries = public_source.fetch(user, client) if public_source else []
+    if not entries and not public_entries:
         log.warning(f"{user}: 0 entries parsed")
         return False
     if profile is None:
@@ -894,17 +943,38 @@ def process_user(
         entries = [e for e in entries if not e.is_reply]
         log.info(f"{user}: filtered {before - len(entries)} replies (no_replies=1), kept {len(entries)}")
 
-    entries.sort(key=lambda e: e.published, reverse=True)
-    # Cap the newly-serialized batch at MAX_ITEMS_PER_FEED — if Nitter somehow
-    # returns huge amount in one go we still behave.
-    new_batch = entries[:MAX_ITEMS_PER_FEED]
-
     # Merge with prior feed contents so history accumulates across runs.
     old_xml_items = _existing_xml_items(user)
     old_json_items = _existing_json_items(user)
     if no_replies:
         old_xml_items = _filter_old_xml_replies(old_xml_items)
         old_json_items = _filter_old_json_replies(old_json_items)
+
+    archived_xml_ids = {
+        match[1] for item in old_xml_items
+        if (match := re.search(r"/status/(\d+)", _rss_item_guid(item)))
+    }
+    archived_json_ids = {
+        match[1] for item in old_json_items
+        if (match := re.search(r"/status/(\d+)", str(item.get("id", ""))))
+    }
+    mirrored_ids = {entry.id for entry in entries}
+    # Keep rich mirror/history versions of known posts. The public page only
+    # supplies a text preview, and only absent posts need that preview.
+    public_additions = [
+        entry for entry in public_entries
+        if entry.id not in mirrored_ids
+        and entry.id not in (archived_xml_ids & archived_json_ids)
+    ]
+    entries.extend(public_additions)
+    log.info("[public-x] %s: %s preview posts to merge", user, len(public_additions))
+    if not entries and old_xml_items and old_json_items:
+        log.info("%s: public profile checked; all visible posts already archived", user)
+        return True
+    if not entries:
+        return False
+    entries.sort(key=lambda e: e.published, reverse=True)
+    new_batch = entries[:MAX_ITEMS_PER_FEED]
 
     xml = _build_merged_rss(profile, new_batch, old_xml_items)
     (FEEDS_DIR / f"{user}.xml").write_bytes(xml)
@@ -926,59 +996,9 @@ def process_user(
     new_ids = [i for i in ids if i not in st["seen_ids"]]
     st["seen_ids"] = (new_ids + st["seen_ids"])[:1000]
     save_state(user, st)
-    if new_ids:
-        log.info(f"{user}: {len(new_ids)} new tweets")
+    added = len({e.id for e in new_batch} - (archived_xml_ids | archived_json_ids))
+    log.info("%s: %s previously unseen post IDs", user, added)
     return True
-
-
-# --- Jina fallback parser (best-effort) -----------------------------------
-
-def parse_jina_markdown(md: str, profile_user: str) -> list[Entry]:
-    """Parse r.jina.ai rendered xcancel markdown.
-
-    Heuristic: split by handle line pattern like "Name@handle\n\n<time>". Best-effort only.
-    """
-    entries: list[Entry] = []
-    # Extremely simple heuristic: find links of form /user/status/ID in the markdown.
-    # xcancel markdown typically contains [time ago](/user/status/ID#m)
-    id_link_re = re.compile(r"\((/([A-Za-z0-9_]{1,15})/status/(\d+)[^)]*)\)")
-    seen = set()
-    lines = md.splitlines()
-    for i, ln in enumerate(lines):
-        for m in id_link_re.finditer(ln):
-            tid = m.group(3)
-            if tid in seen:
-                continue
-            seen.add(tid)
-            handle = m.group(2)
-            # grab a few lines around as text
-            ctx_start = max(0, i - 8)
-            text_lines = [l for l in lines[ctx_start:i] if l.strip() and not l.startswith("#")]
-            text = "\n".join(text_lines[-6:])
-            # media: scan near-context for twimg URLs
-            media: list[Media] = []
-            ctx = "\n".join(lines[max(0, i - 10):i + 5])
-            for murl in re.findall(r"https://pbs\.twimg\.com/[^\s)\"]+", ctx):
-                media.append(Media("image", murl))
-            for vurl in re.findall(r"https://video\.twimg\.com/[^\s)\"]+\.mp4", ctx):
-                media.append(Media("video", vurl))
-
-            is_rt = handle.lower() != profile_user.lower()
-            e = Entry(
-                id=tid,
-                url=f"https://x.com/{handle}/status/{tid}",
-                author_handle=handle,
-                author_name=handle,
-                text=text[:800],
-                html="",
-                published=datetime.now(timezone.utc),  # Jina md loses precise timestamps
-                is_retweet=is_rt,
-                retweeter=profile_user if is_rt else None,
-                media=media,
-            )
-            e.html = render_html(e)
-            entries.append(e)
-    return entries
 
 
 def _parse_users_file(path: Path) -> list[tuple[str, Optional[int], bool]]:
@@ -1018,6 +1038,8 @@ def main():
     ap.add_argument("--no-replies", action="store_true",
                     help="override: drop reply tweets for this run (incl. self-threads)")
     ap.add_argument("--verbose", "-v", action="store_true")
+    ap.add_argument("--public-only", action="store_true",
+                    help="read logged-out X profiles without contacting the mirror")
     args = ap.parse_args()
 
     logging.basicConfig(
@@ -1047,6 +1069,7 @@ def main():
     STATE_DIR.mkdir(parents=True, exist_ok=True)
 
     with httpx.Client(http2=True) as client:
+        public_source = PublicXProfiles()
         ok = 0
         for handle, max_days, no_replies in configs:
             tags = []
@@ -1058,7 +1081,10 @@ def main():
                 tags.append("no_replies")
             label = f"{handle} ({', '.join(tags)})"
             log.info(f"--- processing {label} ---")
-            if process_user(handle, client, max_days=max_days, no_replies=no_replies):
+            if process_user(
+                handle, client, max_days=max_days, no_replies=no_replies,
+                public_source=public_source, public_only=args.public_only,
+            ):
                 ok += 1
             time.sleep(random.uniform(1.0, 3.0))
     log.info(f"done: {ok}/{len(configs)} users ok")
