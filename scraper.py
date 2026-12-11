@@ -198,6 +198,11 @@ def fetch_timeline_htmls(
               MAX_SAFETY_PAGES hit.
     """
     out: list[tuple[str, str]] = []
+    known_ids = set()
+    for item in _existing_xml_items(user):
+        match = re.search(r"/status/(\d+)", _rss_item_guid(item))
+        if match:
+            known_ids.add(match.group(1))
     cutoff = None
     if max_days is not None:
         cutoff = datetime.now(timezone.utc) - timedelta(days=max_days)
@@ -235,6 +240,17 @@ def fetch_timeline_htmls(
             # Follow "Load more" cursor
             seen_cursors: set[str] = set()
             for p in range(1, MAX_SAFETY_PAGES + 1):
+                # Once every visible tweet is already archived, older pages
+                # cannot add recent posts. Preserve history without refetching it.
+                soup = BeautifulSoup(page_html, "html.parser")
+                page_ids = set()
+                for link in soup.select(".timeline-item a.tweet-link"):
+                    match = re.search(r"/status/(\d+)", link.get("href", ""))
+                    if match:
+                        page_ids.add(match.group(1))
+                if page_ids and page_ids <= known_ids:
+                    log.info(f"[timeline] {label_base}: page already archived, stop paginating")
+                    break
                 # Date-based cutoff: stop if the oldest tweet visible is past cutoff
                 if cutoff is not None:
                     od = _oldest_page_date(page_html)
