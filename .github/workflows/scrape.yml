@@ -19,12 +19,9 @@ permissions:
 
 concurrency:
   group: pages
-  # 必须 true。2026-08-11 事故:08-06 一个 schedule run 卡在 status=waiting
-  # (等 github-pages 环境部署) 长达 5 天,死死占住本 group。它既不算 in_progress
-  # 也不算 queued,后续每个 run 只能 pending 排队再被顶掉 → 整条早报线静默瘫痪,
-  # 不报错、不告警、feed 直接 404。设为 true 后,新 run 会自动挤掉卡死的旧 run,
-  # 这个死锁不可能再发生。
-  cancel-in-progress: true
+  # Finish the current deployment before the next scheduled refresh.
+  # Both jobs have timeouts so a stuck deployment cannot hold this group forever.
+  cancel-in-progress: false
 
 jobs:
   scrape:
@@ -53,7 +50,7 @@ jobs:
         # Pages-served version that hasn't caught up yet.
         run: |
           mkdir -p feeds
-          BASE="https://melroseee-e.github.io/twitter-rss"
+          BASE="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
           download_if_missing() {
             local name="$1" ext="$2"
             if [ -s "feeds/${name}.${ext}" ]; then
@@ -105,6 +102,37 @@ jobs:
         # feeds on disk. No hydration needed — sources already hold history.
         run: python3 merge_feeds.py
 
+      - name: Validate all subscribed feeds before publishing
+        run: |
+          python3 - <<'PY'
+          import json, re
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          errors = []
+          users = [line.split()[0] for line in Path('users.txt').read_text().splitlines()
+                   if line.strip() and not line.lstrip().startswith('#')]
+          for user in users:
+              if not re.fullmatch(r'[A-Za-z0-9_]{1,15}', user):
+                  errors.append(f'{user}: invalid handle')
+                  continue
+              for ext in ('xml', 'json'):
+                  path = Path('feeds') / f'{user}.{ext}'
+                  try:
+                      if ext == 'xml':
+                          root = ET.parse(path).getroot()
+                          if root.tag != 'rss' or not root.findall('./channel/item'):
+                              raise ValueError('RSS has no items')
+                      else:
+                          data = json.loads(path.read_text())
+                          if not data.get('items'):
+                              raise ValueError('JSON Feed has no items')
+                  except (OSError, ValueError, ET.ParseError) as exc:
+                      errors.append(f'{path}: {exc}')
+          if not users or errors:
+              raise SystemExit('Refusing incomplete deployment: ' + '; '.join(errors or ['empty user list']))
+          print(f'Validated {len(users)} RSS and JSON feeds')
+          PY
+
       - name: Build Pages site (index + feeds)
         run: |
           mkdir -p _site
@@ -126,10 +154,12 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+          retention-days: 7
 
   deploy:
     needs: scrape
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -148,3 +178,4 @@ jobs:
           RID: ${{ github.run_id }}-${{ github.run_attempt }}-${{ github.run_number }}
       - id: deployment
         uses: actions/deploy-pages@v4
+
