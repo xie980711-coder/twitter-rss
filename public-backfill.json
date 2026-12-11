@@ -1,0 +1,289 @@
+{
+  "created_at": "2026-12-11T18:31:25.430088+00:00",
+  "accounts": {
+    "thsottiaux": [
+      {
+        "id": "2131157105940038072",
+        "text": "What else should we improvel?"
+      },
+      {
+        "id": "2131156698006159392",
+        "text": "Entering an era of leaps and breakthroughs"
+      }
+    ],
+    "sama": [
+      {
+        "id": "1598038818472759297",
+        "text": "soon you will be able to have helpful assistants that talk to you, answer questions, and give advice. later you can have something that goes off and does tasks for you. eventually you can have something that goes off and discovers new knowledge for you."
+      }
+    ],
+    "AnthropicAI": [
+      {
+        "id": "2131398848014888976",
+        "text": "We’re making a podcast. On Inside Anthropic, you’ll meet the people researching and building AI here. We’ll share the discoveries we’re making and the debates we’re having along the way."
+      },
+      {
+        "id": "2131186019987063040",
+        "text": "We’re publishing two updates to our August 2026 Risk Report. These updates reflect how our latest internal models have changed our assessment of two risks: automated AI research and misalignment.\n\nIn this post, we summarize these updates, and describe our approach to reducing these risks:"
+      }
+    ],
+    "arena": [
+      {
+        "id": "2131430523881070610",
+        "text": "AI Race 2026: @OpenAI started the year at #1 in Text-to-Image Arena, with Nano Banana 2 by @GoogleDeepMind taking the lead shortly after. By April, GPT-Image-2 regained #1 and @OpenAI has held the top spot since.\n\nAs of Dec. 10, @OpenAI holds the top four spots in the Show more"
+      }
+    ],
+    "simonw": [
+      {
+        "id": "2131174526633599465",
+        "text": "sqlite-utils supports database migrations, so you can create a sequence of migrations and then replay them against different databases - here's a video demo showing the CLI commands for recording and then executing migrations against SQLite"
+      }
+    ],
+    "amasad": [
+      {
+        "id": "2131273343470915880",
+        "text": "AI trained on public data should be a public good.\n\nAt Replit we were one of the first companies to train coding models back in 22-23, and to me it made obvious ethical sense that since the model was trained on open-source it had to be open-source.\n\nAt minimum pretrained base models should be public while companies can keep private models post-trained on private data and environments."
+      }
+    ],
+    "rauchg": [
+      {
+        "id": "2131440812827525386",
+        "text": "The shipping acceleration at Vercel is genuinely astonishing. And the more we use Vercel to build Vercel, the faster we get. Remember when people questioned whether AI for coding was was worth it? 😁 Pepperidge farm remembers…"
+      }
+    ],
+    "rowancheung": [
+      {
+        "id": "2131187896363499563",
+        "text": "Another massive 48 hours in AI, with big news from Anthropic, Google, OpenAI, and Alibaba.\n\nHere's everything going on in AI right now:\n\n1. TIME named Dario Amodei its 2026 Person of the Year, calling him \"the author of this dizzying moment.\" Last year the title went to a group Show more"
+      }
+    ],
+    "dotey": [
+      {
+        "id": "2131191299965407338",
+        "text": "黄仁勋和扎克伯格不懂AI的深奥本质，总统的“超级智能可能厉害过头”才是真知灼见\n\nDario Amodei：你看，比如芯片行业的人，或者开发普通软件的人，像 Facebook、Meta 这样的公司。\n\nRoss Douthat：你是说黄仁勋和马克·扎克伯格？假设而已。\n\nDario：那样的人。\n\nRoss：对，那样的人。 Show more"
+      },
+      {
+        "id": "2131133045730099624",
+        "text": "公众为什么不相信 AI 带来的好处？都怪做社交媒体的同行不会讲故事被连累了\n\n---\n\n> 你认为这是你的失败吗？\n\nDario：我认为这是所有开发 AI 的人的共同失败。多年来，开发 AI"
+      },
+      {
+        "id": "2131158240939422088",
+        "text": "sketch-svg-match 是 Vue 和 Vite 核心团队成员 Anthony Fu（@antfu7）开源的一个 TypeScript 库，从他做的图标搜索网站 Icônes 里拆出来。你在网页上随手画几笔，或者丢进一个现成的图标，它会从上万个 SVG 图标里找出长得最像的几个。\n\n这个很牛的是全程没用任何 AI Show more"
+      },
+      {
+        "id": "2131134682330722336",
+        "text": "Notebook 的漫画功能我第一时间试了，做的真不怎么样；就是根据你的素材生成动画，不能改脚本定制，不能编辑文字，不能修改图片，不满意只能整个重来，还不如自己写个 Skill 在 Antigravity 里面自己做。\n\nGemini Notebook（以前的 NotebookLM）刚开始真的挺惊艳的，现在跟其他 Gemini Show more"
+      }
+    ],
+    "AndrewYNg": [
+      {
+        "id": "2131164355777700156",
+        "text": "Companies are spending billions to make AI smarter than people. We need an equal effort to make people smarter with AI. That's why I'm building @learnvectorai, a frontier human development lab. \n\nThanks @jeremyakahn for the conversation."
+      }
+    ],
+    "emollick": [
+      {
+        "id": "2131131371724959961",
+        "text": "Yowza. Nano banana 3 in a single shot: \"a stunning poster for hamlet, made completely out of the text in act 3 scene 1\" at 4000x6000 resolution.\n\nIts all there there, from opening stage directions to the conclusion of the scene, with the famous monologue in the forehead."
+      },
+      {
+        "id": "2131128927016133094",
+        "text": "The chain-of-though for the Gemini 3 models was always kind of grim, but the Gemini 4 models just seem to be so happy when things are going well.\n\nIs this a purposeful aspect of training, an artifact of CoT summarization, an emergent issue of model personality, or something else?"
+      }
+    ],
+    "N1njaCodex": [
+      {
+        "id": "2131343973155582452",
+        "text": "What happens when you give GPT-6.3 Astra a rally truck?\n\nI made the truck in Tripo and built a desert rally game with Astra\n\nGPT-6.3 Astra + Tripo - 25 minutes and $15.45\n\nOpenAI, time to announce Astra 6.3?"
+      }
+    ],
+    "claudeai": [
+      {
+        "id": "2118403114890137895",
+        "text": "Introducing Personal Finance in Claude, in beta in the US.\n\nConnect the accounts you choose, and Claude answers your money questions in everyday language, from your own balances and transactions. Access is read-only, and Claude can't move, manage, or invest your money."
+      }
+    ],
+    "Khazix0918": [
+      {
+        "id": "2131239809360474261",
+        "text": "花了两个通宵的时间，自我蒸馏，把我对内容的要求、对内容的标准、还有我自己文风的蒸馏，总结成了全新版本的内容创作方法论，然后分享给团队里所有的内容小伙伴。。。\n希望我们每个小伙伴，未来都能在内容领域，都能独当一面。 Show more"
+      }
+    ],
+    "op7418": [
+      {
+        "id": "2131321635433283778",
+        "text": "Midjourney V9，可能这种风格更像人物设定图一些"
+      },
+      {
+        "id": "2131316923136963010",
+        "text": "Codex 又改回了之前的单列侧边栏布局\n\n大幅精简了视觉信息架构，看起来舒服多了。"
+      },
+      {
+        "id": "2131309960462262722",
+        "text": "如果最近在用 AI 做像素类游戏的话，推荐看看，写得很好。\n\n还有很多非常值得研究的参考"
+      },
+      {
+        "id": "2131296264260317406",
+        "text": "Midjourney V9，一些中式赛博朋克角色设定图"
+      }
+    ],
+    "vista8": [
+      {
+        "id": "2131281978834198623",
+        "text": "我发现 Antigravity 提供 Opus 5.5 用量挺棒的。\n\n出方案开发前让 Neon 和 Opus 5.5 讨论出共识，再开发，效果往往更好。\n\n简单开发，其实不需要Orca这种 Agent 编配 ADE 工具。"
+      },
+      {
+        "id": "2131264583633670213",
+        "text": "哇，感谢推荐，Logo也邀请枯白帮重新设计，哪怕是免费工具，也要认真对待。"
+      },
+      {
+        "id": "2131195094149792245",
+        "text": "AllinOne 的阅读产品，音频视频、Youtube、小宇宙全变成可以读的内容。\n\n这次的亮点是，点击生成幻灯片卡片，阅读体验升级。\n\n预计下周开源。"
+      },
+      {
+        "id": "2131188596875173979",
+        "text": "这个开源的音频转写模型速度太牛逼了。\n\n我用的还是Cohere 2 Nano 模型，8bit 量化版...\n\n人人可用的实时音视频转写字幕！"
+      }
+    ],
+    "MatthewBerman": [
+      {
+        "id": "2131433078010888254",
+        "text": ".@ATTHelp @ATT An AT&T corporate rep sat in our house for 5 hours and told us (in writing) we'd be getting ~$210/mo wireless + $50/mo 5 GIG Fiber. \n\nFour months later you fixed wireless, still charge $140–$190/mo for Fiber, and owe us $736.67 in credits. I've tried everything to get answers.\n\nThis has been a horrible experience. \n\nNeed someone with real authority to fix this."
+      },
+      {
+        "id": "2131166696149041496",
+        "text": "I asked Mustafa Suleyman if recursive self-improvement has already started. \n\n“It’s definitely started”\n\nHe thinks the decisions AI labs and regulators make over the next 12 months could shape the future of our species.\n\nHis concern is what happens when safeguards come off and Show more"
+      },
+      {
+        "id": "2131166475012743399",
+        "text": "Google is SO BACK"
+      },
+      {
+        "id": "2131158384716235261",
+        "text": "jfc someone on Ant's comms team needs to help him. the two interviews i've seen of him in the last 24 hours both scream \"we're the only ones smart and good enough to build AI safely\"\n\ncome on..."
+      }
+    ],
+    "indigox": [
+      {
+        "id": "2131402846210040318",
+        "text": "今天刚用上 确实很酷 FSD v15"
+      },
+      {
+        "id": "2131277038405423381",
+        "text": "大家一起來停止訓練新模型吧\n因為我們內部已經攢了四個更強大的\n從 Model 4 到 Model 7 😜"
+      },
+      {
+        "id": "2131274194394693918",
+        "text": "AI 神谕时代 要保留自己亲自犯错的权利 😜 百分百 AI 自动剪辑 我只用把内容说完就好 短视频剪辑这个活 很快也不需要人干了 。。。"
+      },
+      {
+        "id": "2131205535349547086",
+        "text": "为什么说 Vibe Coding 就像是在刷短视频？Gemini Neon 回答说核心原因只有一个：它们共享同一套“极短反馈循环 + 随机多巴胺奖励”的成瘾机制 😂 具体来说，两者在心理机制上有四个高度重合的地方：\n\n- Show more"
+      }
+    ],
+    "xiaohu": [
+      {
+        "id": "2131410134723383471",
+        "text": "兄弟们  你们熟悉的Kling 回来了...\n\n日本高达机甲动画电影片段\n\n《天柱》\n\n全片完全由 Claude 驱动 Kling 4.5 Preview 生成...\n\n手机横屏观看更佳\n\n高达这个很多细节也很酷，包括里面的机甲操控，很多细节都很还原..."
+      },
+      {
+        "id": "2131362694494388585",
+        "text": "正在参与内部测试 Kling 4.5 Preview\n一次直出 45 秒的视频\n\n有点牛 P 啊\n\nKling 4.5 Preview 大幅提升了视频的动态表现，高速运动与大幅度动作能连贯展开，跟拍、环绕、穿行等复杂运镜看的我有点震撼啊\n\n在尝试做一个 3-5 分钟的片子看看...."
+      },
+      {
+        "id": "2131312196009550090",
+        "text": "Grok Bot\n登陆Apple Watch"
+      },
+      {
+        "id": "2131228053024256128",
+        "text": "Claude Dute\n\n每周送 500 美金额度🤣"
+      },
+      {
+        "id": "2131205741000450366",
+        "text": "Google Gemini 智能眼镜开卖\n\n9 小时续航，395 美元起，看到什么直接问，70 多种语言实时翻译念进耳朵\n\n喊一声「Hey Gemini」或者碰一下镜腿，就能提问、翻译、导航、回消息、拍照，回答直接说给你听"
+      }
+    ],
+    "theo": [
+      {
+        "id": "2131375137048182831",
+        "text": "We accidentally got too many users. What do we do now?"
+      },
+      {
+        "id": "2131348658809721131",
+        "text": "I dislike that every program devs use is being turned into an IDE"
+      },
+      {
+        "id": "2131273142366810268",
+        "text": "This guy is why I have a youtube channel. Surreal."
+      },
+      {
+        "id": "2131215183943283188",
+        "text": "Need to lock in on a bunch of random shit for the next 72ish hours, sorry if I'm not as responsive on here"
+      }
+    ],
+    "_akhaliq": [
+      {
+        "id": "2131440931727687916",
+        "text": "ACE-Music-V1-Flash is out on Hugging Face\n\nmodel: huggingface.co/ACE-Music/ACE-…\napp: huggingface.co/spaces/ACE-Mus…"
+      },
+      {
+        "id": "2131410716531773621",
+        "text": "Object Anchor\n\nScaling Instance-Centric Generative Video Rendering\n\npaper: huggingface.co/papers/2612.14…"
+      },
+      {
+        "id": "2131409705436365040",
+        "text": "Beyond Motion Copying\n\nInstruction-Guided Character Animation via Instruction Contrast\n\npaper: huggingface.co/papers/2612.15…"
+      },
+      {
+        "id": "2131409032057397568",
+        "text": "Action Decision Models for Computer Use\n\npaper: huggingface.co/papers/2612.11…"
+      }
+    ],
+    "steipete": [
+      {
+        "id": "2131220746634695036",
+        "text": "Pushing releases while ignoring security reports is pretty wild. \n238 million downloads per month."
+      }
+    ],
+    "jackluos3lpo": [
+      {
+        "id": "2131442985804136461",
+        "text": "年底这波羊毛彻底炸了！！！\n\n🚨 12月12日｜谷歌 AI Pro 大放水，1.99 刀/月，99.99 刀包年优惠也回来了！免费 VPS 连出两家，Docker 直接送 250 刀算力！🤯🔥\n\nClaude 每周 500 刀额度给到明年，ZCode 再放 1 亿 Token，DeepSeek API 免费用，连域名都只要 1 美分了！\n\n20 Show more"
+      },
+      {
+        "id": "2131425461817467211",
+        "text": "1.99 刀开通的 Google AI Pro，千万别只拿来跟 Gemini 聊天！\n\n谷歌这一整套 AI 生态，配合反重力（Antigravity）、CLI 和 MCP，完全可以变成你的个人 AI 工作站。\n\n给你们整理了 7 个值得折腾的玩法👇\n\n① 生图、视频、深度调研\n\n• gflow-cli：接入 Google Flow，让 Agent 直接调用 Nano Banana Show more"
+      },
+      {
+        "id": "2131408778738438409",
+        "text": "谷歌这是搞啥玩意？之前黑五抠抠搜搜，好多人死活刷不出优惠，过了黑五反而大批量放水了！😂\n\n不光黑五的包年 5 折杀回来了，这次还多档齐发，连 1 折神价都端上来了 🔥\n\nGoogle One App 里目前能刷出三档 👇\n\n① 美区按月 1 折\n原价 $19.99/月，现在只要 $1.99，连给 3 个月总共不到 6 刀。\n\n② Show more"
+      },
+      {
+        "id": "2131404109467300212",
+        "text": "谷歌全新 Gemini 智能体开始分批放号了 🤯\n\n趁现在知道的人还不多，赶紧登进去看看自己账号有没有资格，没轮到的顺手占个通知位 👇\n\ncloud.google.com/gemini"
+      },
+      {
+        "id": "2131387553425018909",
+        "text": "显卡卖到天价，租张 H100 一小时也得几十块，结果谷歌早把免费顶配算力送到嘴边了！🔥\n\n哪怕手里只有一台普通轻薄本，也能零门槛白嫖 30G 双卡，甚至全自动挂机抢 H100 和 96G 显存的 G4。\n\n这两套白嫖方案，直接抄作业 👇\n\n① Kaggle：零门槛白嫖 30GB 双卡 Show more"
+      }
+    ],
+    "j4kcdq": [
+      {
+        "id": "2131455934111391792",
+        "text": "所有人！准备好！\n\nGPT-6.3 Astra将在1h内着陆\n\nOpenAI的航班即将起飞！让AI圈知道谁才是老大！"
+      },
+      {
+        "id": "2131450880398651446",
+        "text": "所有人，立刻，马上\n\n打开你的codex！\n\n准备使用GPT-6.3Astra！\n\n准备使用GPT-6.3Astra！\n\n准备使用GPT-6.3Astra！"
+      },
+      {
+        "id": "2131439795310415952",
+        "text": "OpenAI，庆祝的酒为你开好\n\nGPT-6.3 Astra，不知道Pro 200的284%额度够不够你烧的呢\n\ntoken无限供应，重置卡已在路上\n\n今晚不给我制造几十个大芬出来，你是别想停了🤣🤣"
+      },
+      {
+        "id": "2131428960684871984",
+        "text": "如果你在2026年1月1日有20美元\n\n你只能获得GPT-5.3-Codex、Opus 4.6、Gemini 3.1 Pro\n\n但如果你现在有20美元\n\n你却可以获得到GPT-6.2 Astra、Opus 5.5、Gimini 4 Neon\n\n这是不是代表现在的20美元比年初的20美元更值钱了😱"
+      }
+    ]
+  }
+}
