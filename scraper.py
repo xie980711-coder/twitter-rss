@@ -36,8 +36,8 @@ STATE_DIR = ROOT / "state"
 USERS_FILE = ROOT / "users.txt"
 
 XCANCEL_BASES = [
-    "https://xcancel.com",
     "https://nitter.tiekoetter.com",
+    "https://xcancel.com",
 ]
 # Two timeline variants per instance give us cache-key diversity:
 # /<user>           → main profile (own tweets + retweets)
@@ -170,9 +170,9 @@ def _anubis_pass(client: httpx.Client, base: str, html: str, original_url: str, 
         return False
 
 
-# Safety cap. Nitter 404s once cursor runs out, so this only kicks in for
-# users whose feed is extremely long AND has no max_days.
-MAX_SAFETY_PAGES = 30
+# Bound incremental refreshes; existing XML/JSON history is merged below.
+# Fetching every historical page for all users on each run exhausts mirrors.
+MAX_SAFETY_PAGES = 3
 
 
 def _oldest_page_date(html: str) -> Optional[datetime]:
@@ -191,13 +191,12 @@ def fetch_timeline_htmls(
     *,
     max_days: Optional[int] = None,
 ) -> list[tuple[str, str]]:
-    """Fetch timeline HTML from every (base × path) combo with cache-bust + pagination.
+    """Fetch cached timeline pages from the first working instance.
 
     max_days: stop paginating once the oldest item on the current page is older
               than this many days. None = paginate until cursor exhausts or
               MAX_SAFETY_PAGES hit.
     """
-    cb = int(time.time())
     out: list[tuple[str, str]] = []
     cutoff = None
     if max_days is not None:
@@ -227,7 +226,7 @@ def fetch_timeline_htmls(
                 return None
 
             # First page
-            first_url = f"{base}{path}?_={cb}"
+            first_url = f"{base}{path}"
             page_html = fetch(first_url, label_base)
             if not page_html:
                 continue
@@ -252,11 +251,12 @@ def fetch_timeline_htmls(
                     break
                 seen_cursors.add(next_rel)
                 next_url = urljoin(f"{base}{path}", next_rel)
-                next_url += ("&" if "?" in next_url else "?") + f"_={cb}"
                 page_html = fetch(next_url, f"{label_base}#p{p+1}")
                 if not page_html:
                     break
                 out.append((f"{label_base}#p{p+1}", page_html))
+        if out:
+            return out
     return out
 
 
@@ -1009,6 +1009,8 @@ def main():
         format="%(asctime)s %(levelname)s %(message)s",
     )
 
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
     if args.user:
         # Pick up users.txt defaults for this handle (max_days, no_replies),
         # then let CLI flags override.
@@ -1044,7 +1046,11 @@ def main():
                 ok += 1
             time.sleep(random.uniform(1.0, 3.0))
     log.info(f"done: {ok}/{len(configs)} users ok")
+    if ok == 0:
+        log.error("No subscriptions refreshed; refusing to publish an empty refresh.")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
     main()
+
