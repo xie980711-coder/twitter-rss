@@ -34,6 +34,7 @@ ROOT = Path(__file__).parent
 FEEDS_DIR = ROOT / "feeds"
 STATE_DIR = ROOT / "state"
 USERS_FILE = ROOT / "users.txt"
+PUBLIC_BACKFILL = ROOT / "public-backfill.json"
 
 XCANCEL_BASES = [
     "https://nitter.tiekoetter.com",
@@ -274,10 +275,24 @@ def fetch_timeline_htmls(
     return out
 
 
+def public_preview(user: str, post_id: str, text: str) -> Optional[Entry]:
+    if not re.fullmatch(r"\d{15,19}", post_id) or not text.strip():
+        return None
+    published = datetime.fromtimestamp(((int(post_id) >> 22) + 1288834974657) / 1000, timezone.utc)
+    if published > datetime.now(timezone.utc) + timedelta(minutes=5):
+        return None
+    safe_preview = escape(text).replace("\n", "<br>")
+    return Entry(
+        id=post_id, url=f"https://x.com/{user}/status/{post_id}",
+        author_handle=user, author_name=user, text=text,
+        html=f"<p>{safe_preview}</p>", published=published,
+        categories=_extract_categories(text),
+    )
+
+
 def parse_public_x_profile(html: str, user: str) -> list[Entry]:
     """Read the original post previews X renders to logged-out visitors."""
     soup = BeautifulSoup(html, "html.parser")
-    now = datetime.now(timezone.utc)
     entries: dict[str, Entry] = {}
     for article in soup.select("article"):
         # The first direct post permalink belongs to this article. Links from
@@ -294,23 +309,25 @@ def parse_public_x_profile(html: str, user: str) -> list[Entry]:
         body = article.select_one(".whitespace-pre-wrap")
         if body is None or body.find_parent("article") is not article:
             continue
-        text = body.get_text().strip()
-        if not text:
-            continue
         post_id = post_link[2]
-        published = datetime.fromtimestamp(((int(post_id) >> 22) + 1288834974657) / 1000, timezone.utc)
-        if published > now + timedelta(minutes=5):
-            continue
         # This source is a preview. Keep the original permalink and escape
         # the text instead of copying HTML from the upstream page.
-        safe_preview = escape(text).replace("\n", "<br>")
-        entries.setdefault(post_id, Entry(
-            id=post_id, url=f"https://x.com/{user}/status/{post_id}",
-            author_handle=user, author_name=post_link[1],
-            text=text, html=f"<p>{safe_preview}</p>", published=published,
-            categories=_extract_categories(text),
-        ))
+        entry = public_preview(user, post_id, body.get_text().strip())
+        if entry:
+            entries.setdefault(post_id, entry)
     return list(entries.values())
+
+
+def load_public_backfill(path: Path) -> dict[str, list[dict]]:
+    """Load a short-lived snapshot collected on a client that can read X."""
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(data["created_at"])
+    if age < timedelta(minutes=-5) or age > timedelta(days=2):
+        log.warning("[public-backfill] ignoring a snapshot outside the allowed time window")
+        return {}
+    return data["accounts"]
 
 
 class PublicXProfiles:
@@ -905,6 +922,7 @@ def process_user(
     no_replies: bool = False,
     public_source: Optional[PublicXProfiles] = None,
     public_only: bool = False,
+    public_backfill: Optional[list[dict]] = None,
 ) -> bool:
     htmls = [] if public_only else fetch_timeline_htmls(user, client, max_days=max_days)
     profile: Optional[ProfileMeta] = None
@@ -929,7 +947,7 @@ def process_user(
             f"(per-source new: {per_source})"
         )
     public_entries = public_source.fetch(user, client) if public_source else []
-    if not entries and not public_entries:
+    if not entries and not public_entries and not public_backfill:
         log.warning(f"{user}: 0 entries parsed")
         return False
     if profile is None:
@@ -966,9 +984,22 @@ def process_user(
         if entry.id not in mirrored_ids
         and entry.id not in (archived_xml_ids & archived_json_ids)
     ]
+    picked_ids = mirrored_ids | {entry.id for entry in public_additions}
+    backfill_count = 0
+    for row in public_backfill or []:
+        post_id = row["id"]
+        if post_id in picked_ids or post_id in (archived_xml_ids & archived_json_ids):
+            continue
+        entry = public_preview(user, post_id, row["text"])
+        if entry:
+            public_additions.append(entry)
+            picked_ids.add(post_id)
+            backfill_count += 1
+    if backfill_count:
+        log.info("[public-backfill] %s: %s missing original posts", user, backfill_count)
     entries.extend(public_additions)
     log.info("[public-x] %s: %s preview posts to merge", user, len(public_additions))
-    if not entries and old_xml_items and old_json_items:
+    if not entries and public_entries and old_xml_items and old_json_items:
         log.info("%s: public profile checked; all visible posts already archived", user)
         return True
     if not entries:
@@ -1070,6 +1101,7 @@ def main():
 
     with httpx.Client(http2=True) as client:
         public_source = PublicXProfiles()
+        public_backfill = load_public_backfill(PUBLIC_BACKFILL)
         ok = 0
         for handle, max_days, no_replies in configs:
             tags = []
@@ -1084,6 +1116,7 @@ def main():
             if process_user(
                 handle, client, max_days=max_days, no_replies=no_replies,
                 public_source=public_source, public_only=args.public_only,
+                public_backfill=public_backfill.get(handle),
             ):
                 ok += 1
             time.sleep(random.uniform(1.0, 3.0))
