@@ -4,11 +4,17 @@ on:
   schedule:
     # every 15 minutes (GitHub may delay 10-30 min during peak)
     - cron: '7,22,37,52 * * * *'
-  workflow_dispatch:        # manual trigger
+  workflow_dispatch:
+    inputs:
+      public_snapshot:
+        description: Optional snapshot from a separate public X collector
+        required: false
+        type: string
   push:
     branches: [main]
     paths:
       - 'scraper.py'
+      - 'snapshot_payload.py'
       - 'users.txt'
       - '.github/workflows/scrape.yml'
 
@@ -94,7 +100,15 @@ jobs:
           ls -la feeds/ | head -40
 
       - name: Run Twitter scraper
-        run: python3 scraper.py
+        env:
+          PUBLIC_SNAPSHOT: ${{ inputs.public_snapshot }}
+        run: |
+          if [ -n "$PUBLIC_SNAPSHOT" ]; then
+            python3 snapshot_payload.py unpack collector-snapshot.json
+            python3 scraper.py --snapshot-only collector-snapshot.json
+          else
+            python3 scraper.py
+          fi
 
       - name: Run accumulator (podcast / AI / crypto mirrors)
         env:
