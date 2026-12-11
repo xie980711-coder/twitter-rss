@@ -40,30 +40,37 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Hydrate feeds/ from last published Pages
-        # Brings the previously-deployed feed xml/json files into the runner
-        # so scraper.py and accumulate.py can merge them with the fresh fetch,
-        # accumulating history across runs.
-        #
-        # Important: if a feed file is ALREADY in the repo (committed), keep
-        # it — the committed version is authoritative (e.g. deep twscraper
-        # backfill snapshots) and must not be overwritten by the shallower
-        # Pages-served version that hasn't caught up yet.
+        # The published feeds contain history accumulated by previous runs.
+        # Prefer them over the older snapshots committed in this fork.
         run: |
           mkdir -p feeds
           BASE="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
           download_if_missing() {
-            local name="$1" ext="$2"
-            if [ -s "feeds/${name}.${ext}" ]; then
-              echo "  keep committed feeds/${name}.${ext} ($(wc -c < "feeds/${name}.${ext}")B)"
+            local name="$1" ext="$2" tmp="feeds/.$1.$2.hydrate" code
+            code=$(curl -sSL --max-time 20 --retry 1 -w '%{http_code}' \
+              -o "$tmp" "${BASE}/${name}.${ext}") || return 1
+            if [ "$code" = "404" ]; then
+              rm -f "$tmp"
               return 0
             fi
-            curl -sL --max-time 40 --retry 2 -o "feeds/${name}.${ext}" \
-              "${BASE}/${name}.${ext}" || return 0
-            if ! grep -qE "<(rss|entry)|^\\{" "feeds/${name}.${ext}" 2>/dev/null; then
-              rm -f "feeds/${name}.${ext}"
-            else
-              echo "  hydrated feeds/${name}.${ext} ($(wc -c < "feeds/${name}.${ext}")B)"
+            if [ "$code" != "200" ]; then
+              echo "::error::Cannot restore ${name}.${ext}: HTTP $code"
+              return 1
             fi
+            python3 - "$tmp" "$ext" <<'PY'
+          import json, sys
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          path = Path(sys.argv[1])
+          if sys.argv[2] == 'xml':
+              ET.parse(path)
+          else:
+              data = json.loads(path.read_text())
+              if not isinstance(data, dict) or not isinstance(data.get('items'), list):
+                  raise SystemExit('Invalid previous JSON Feed')
+          PY
+            mv -f "$tmp" "feeds/${name}.${ext}"
+            echo "  restored feeds/${name}.${ext}"
           }
           # Twitter users (.xml + .json)
           while IFS= read -r line; do
