@@ -112,7 +112,7 @@ jobs:
           elif [ "${{ github.event_name == 'workflow_dispatch' && inputs.include_mirror == true }}" = true ]; then
             python3 scraper.py --status-report _site/_health/status.json
           else
-            python3 scraper.py --public-only --status-report _site/_health/status.json
+            python3 scraper.py --cloudflare --status-report _site/_health/status.json
           fi
 
       - name: Run accumulator (podcast / AI / crypto mirrors)
