@@ -22,6 +22,7 @@ from urllib.parse import urljoin
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime, parsedate_to_datetime
+from html import unescape
 from pathlib import Path
 from typing import Optional
 from xml.etree import ElementTree as ET
@@ -35,6 +36,7 @@ FEEDS_DIR = ROOT / "feeds"
 STATE_DIR = ROOT / "state"
 USERS_FILE = ROOT / "users.txt"
 PUBLIC_BACKFILL = ROOT / "public-backfill.json"
+WORKER_URL = "https://twitter-rss-collector.xie980711.workers.dev"
 
 XCANCEL_BASES = [
     "https://nitter.tiekoetter.com",
@@ -330,19 +332,48 @@ def load_public_backfill(path: Path) -> dict[str, list[dict]]:
     return data["accounts"]
 
 
+def parse_worker_profile(data: dict, user: str) -> tuple[list[Entry], datetime]:
+    """Accept only recent previews collected for the requested account."""
+    if not isinstance(data, dict) or data.get("user") != user:
+        raise ValueError("Unexpected account")
+    collected = datetime.fromisoformat(data["collected_at"].replace("Z", "+00:00"))
+    age = datetime.now(timezone.utc) - collected
+    if not timedelta(minutes=-2) <= age <= timedelta(minutes=15):
+        raise ValueError("Invalid collection time")
+    posts = data["posts"]
+    if not isinstance(posts, list) or not 1 <= len(posts) <= 30:
+        raise ValueError("Invalid post count")
+    entries = {}
+    for post in posts:
+        if not isinstance(post, dict) or not isinstance(post.get("text"), str):
+            raise ValueError("Invalid post")
+        if not isinstance(post.get("id"), str) or len(post["text"]) > 4000:
+            raise ValueError("Invalid post fields")
+        # HTMLRewriter emits the original HTML entities in text chunks.
+        entry = public_preview(user, post["id"], unescape(post["text"]))
+        if entry is None:
+            raise ValueError("Invalid post preview")
+        entries[entry.id] = entry
+    return list(entries.values()), collected
+
+
 class PublicXProfiles:
     """Fetch guest profiles once each and stop using the source if blocked."""
 
-    def __init__(self):
+    def __init__(self, *, cloudflare=False):
+        self.cloudflare = cloudflare
+        self.collected_at = None
         self.blocked = False
 
     def fetch(self, user: str, client: httpx.Client) -> list[Entry]:
+        self.collected_at = None
         if self.blocked:
             return []
+        url = f"{WORKER_URL}/{user}.json" if self.cloudflare else f"https://x.com/{user}"
         try:
             response = client.get(
-                f"https://x.com/{user}", headers={"User-Agent": "Mozilla/5.0"},
-                timeout=8, follow_redirects=False,
+                url, headers={} if self.cloudflare else {"User-Agent": "Mozilla/5.0"},
+                timeout=15 if self.cloudflare else 8, follow_redirects=False,
             )
         except httpx.HTTPError as exc:
             log.warning("[public-x] %s: %s", user, type(exc).__name__)
@@ -354,6 +385,15 @@ class PublicXProfiles:
         if response.status_code != 200:
             log.warning("[public-x] %s: HTTP %s", user, response.status_code)
             return []
+        if self.cloudflare:
+            try:
+                entries, self.collected_at = parse_worker_profile(response.json(), user)
+            except (AttributeError, KeyError, TypeError, ValueError) as error:
+                log.warning("[cloudflare] %s: invalid response (%s)", user, type(error).__name__)
+                return []
+            log.info("[cloudflare] %s: %s original posts collected at %s",
+                     user, len(entries), self.collected_at.isoformat())
+            return entries
         entries = parse_public_x_profile(response.text, user)
         log.info("[public-x] %s: %s guest posts read", user, len(entries))
         return entries
@@ -1081,9 +1121,12 @@ def main():
     ap.add_argument("--no-replies", action="store_true",
                     help="override: drop reply tweets for this run (incl. self-threads)")
     ap.add_argument("--verbose", "-v", action="store_true")
-    ap.add_argument("--public-only", action="store_true",
+    source = ap.add_mutually_exclusive_group()
+    source.add_argument("--cloudflare", action="store_true",
+                        help="use the project's Cloudflare Worker for public X profiles")
+    source.add_argument("--public-only", action="store_true",
                     help="read logged-out X profiles without contacting the mirror")
-    ap.add_argument("--snapshot-only", type=Path,
+    source.add_argument("--snapshot-only", type=Path,
                     help="merge a verified collector snapshot without fetching X or a mirror")
     ap.add_argument("--status-report", type=Path,
                     help="write per-account source coverage and latest stored post")
@@ -1115,10 +1158,17 @@ def main():
     FEEDS_DIR.mkdir(parents=True, exist_ok=True)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
 
+    mode = "mixed"
+    if args.cloudflare:
+        mode = "cloudflare"
+    elif args.snapshot_only:
+        mode = "collector"
+    elif args.public_only:
+        mode = "direct"
     outcomes = {}
     with httpx.Client(http2=True) as client:
-        public_source = None if args.snapshot_only else PublicXProfiles()
-        public_backfill = load_public_backfill(args.snapshot_only or PUBLIC_BACKFILL)
+        public_source = None if args.snapshot_only else PublicXProfiles(cloudflare=args.cloudflare)
+        public_backfill = {} if args.cloudflare else load_public_backfill(args.snapshot_only or PUBLIC_BACKFILL)
         ok = 0
         for handle, max_days, no_replies in configs:
             tags = []
@@ -1133,13 +1183,15 @@ def main():
             outcome: dict = {}
             checked = process_user(
                 handle, client, max_days=max_days, no_replies=no_replies,
-                public_source=public_source, public_only=args.public_only or bool(args.snapshot_only),
+                public_source=public_source, public_only=mode != "mixed",
                 public_backfill=public_backfill.get(handle),
                 verified_snapshot=bool(args.snapshot_only),
                 outcome=outcome,
             )
             ok += checked
             if args.status_report:
+                if args.cloudflare and public_source.collected_at:
+                    outcome["collected_at"] = public_source.collected_at.isoformat()
                 oldest = datetime.min.replace(tzinfo=timezone.utc)
                 latest = max(map(_rss_item_pubdate, _existing_xml_items(handle)), default=oldest)
                 outcomes[handle] = {
@@ -1147,13 +1199,13 @@ def main():
                     "checked": checked,
                     "latest_post_at": latest.isoformat() if latest != oldest else None,
                 }
-            if not args.snapshot_only:
+            if public_source and not public_source.blocked:
                 time.sleep(random.uniform(1.0, 3.0))
     if args.status_report and ok:
         args.status_report.parent.mkdir(parents=True, exist_ok=True)
         report = {
             "completed_at": datetime.now(timezone.utc).isoformat(),
-            "mode": "collector" if args.snapshot_only else "direct" if args.public_only else "mixed",
+            "mode": mode,
             "checked": ok,
             "total": len(configs),
             "accounts": outcomes,
