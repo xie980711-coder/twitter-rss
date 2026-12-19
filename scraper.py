@@ -364,11 +364,22 @@ class FxEmbed:
         self.blocked = False
 
     def _get(self, client: httpx.Client, path: str, params=None) -> dict:
-        response = client.get(
-            "https://api.fxtwitter.com/2/" + path, params=params,
-            headers={"User-Agent": "twitter-rss/1.0 (https://github.com/xie980711-coder/twitter-rss)"},
-            timeout=20, follow_redirects=False,
-        )
+        # An intermittent backend failure must not drop an account for a
+        # whole cycle. Retry once, never retry throttling or access errors.
+        for attempt in range(2):
+            try:
+                response = client.get(
+                    "https://api.fxtwitter.com/2/" + path, params=params,
+                    headers={"User-Agent": "twitter-rss/1.0 (https://github.com/xie980711-coder/twitter-rss)"},
+                    timeout=15, follow_redirects=False,
+                )
+                if attempt or response.status_code not in (500, 502, 503, 504):
+                    break
+            except httpx.TransportError:
+                if attempt:
+                    raise
+            log.info("[fxembed] transient failure, retrying once")
+            time.sleep(random.uniform(2, 4))
         if response.status_code in (403, 429):
             self.blocked = True
         response.raise_for_status()
@@ -403,7 +414,7 @@ class FxEmbed:
                 try:
                     data = self._get(client, f"profile/{profile}/statuses", params)
                 except httpx.HTTPStatusError as exc:
-                    if page or not latest or exc.response.status_code != 404:
+                    if page or not latest or exc.response.status_code not in (404, 500, 502, 503, 504):
                         raise
                     profile = "id:" + self._author_id(client, user, str(latest))
                     data = self._get(client, f"profile/{profile}/statuses", params)
