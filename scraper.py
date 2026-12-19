@@ -357,16 +357,118 @@ def parse_worker_profile(data: dict, user: str) -> tuple[list[Entry], datetime]:
     return list(entries.values()), collected
 
 
+class FxEmbed:
+    """Read public timelines when X's guest pages contain no useful posts."""
+
+    def __init__(self):
+        self.blocked = False
+
+    def _get(self, client: httpx.Client, path: str, params=None) -> dict:
+        response = client.get(
+            "https://api.fxtwitter.com/2/" + path, params=params,
+            headers={"User-Agent": "twitter-rss/1.0 (https://github.com/xie980711-coder/twitter-rss)"},
+            timeout=20, follow_redirects=False,
+        )
+        if response.status_code in (403, 429):
+            self.blocked = True
+        response.raise_for_status()
+        data = response.json()
+        if not isinstance(data, dict) or data.get("code", 200) != 200:
+            raise ValueError("Unexpected API response")
+        return data
+
+    def _author_id(self, client: httpx.Client, user: str, post_id: str) -> str:
+        # Handle resolution can return 404 for valid accounts. Only use a
+        # numeric ID if an archived permalink still identifies this author.
+        data = self._get(client, f"status/{post_id}")
+        post = data.get("status") or data.get("tweet") or data
+        author = post["author"]
+        uid = str(author["id"])
+        if (str(post["id"]) != post_id or author["screen_name"].casefold() != user.casefold()
+                or not re.fullmatch(r"[0-9]{1,20}", uid)):
+            raise ValueError("Unverified account ID")
+        return uid
+
+    def fetch(self, user: str, client: httpx.Client) -> list[Entry]:
+        if self.blocked or not re.fullmatch(r"[A-Za-z0-9_]{1,15}", user):
+            return []
+        pattern = re.compile(rf"https://x\.com/{re.escape(user)}/status/([0-9]{{15,19}})", re.I)
+        latest = max((int(m[1]) for item in _existing_xml_items(user)
+                      if (m := pattern.fullmatch(_rss_item_guid(item)))), default=0)
+        profile = user
+        params = {"count": 20, "with_replies": "true"}
+        entries = {}
+        try:
+            for page in range(5):
+                try:
+                    data = self._get(client, f"profile/{profile}/statuses", params)
+                except httpx.HTTPStatusError as exc:
+                    if page or not latest or exc.response.status_code != 404:
+                        raise
+                    profile = "id:" + self._author_id(client, user, str(latest))
+                    data = self._get(client, f"profile/{profile}/statuses", params)
+                rows = data["results"]
+                if not isinstance(rows, list):
+                    raise ValueError("Unexpected timeline")
+                own_ids = []
+                for row in rows:
+                    # Conversation parents, replies and reposts share this page.
+                    if (row.get("type") != "status" or row.get("reposted_by")
+                            or (row.get("author") or {}).get("screen_name", "").casefold() != user.casefold()):
+                        continue
+                    post_id = str(row.get("id"))
+                    if not re.fullmatch(r"[0-9]{15,19}", post_id):
+                        continue
+                    own_ids.append(int(post_id))
+                    if row.get("replying_to") or not isinstance(row.get("text"), str):
+                        continue
+                    text = row["text"].strip()
+                    if len(text) > 50000 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", text):
+                        continue
+                    entry = public_preview(user, post_id, text)
+                    if entry:
+                        entries[entry.id] = entry
+                # A busy account can fill the first page entirely with replies.
+                if entries and (not latest or any(i <= latest for i in own_ids)):
+                    break
+                cursor = (data.get("cursor") or {}).get("bottom")
+                if not rows or not isinstance(cursor, str) or not cursor or cursor == params.get("cursor"):
+                    break
+                params["cursor"] = cursor
+        except httpx.HTTPStatusError as exc:
+            log.warning("[fxembed] %s: HTTP %s", user, exc.response.status_code)
+            return []
+        except (httpx.HTTPError, AttributeError, KeyError, TypeError, ValueError) as exc:
+            log.warning("[fxembed] %s: %s", user, type(exc).__name__)
+            return []
+        log.info("[fxembed] %s: %s original posts read", user, len(entries))
+        return list(entries.values())
+
+
 class PublicXProfiles:
-    """Fetch guest profiles once each and stop using the source if blocked."""
+    """Keep the two sources independent and stop each if rate limited."""
 
     def __init__(self, *, cloudflare=False):
         self.cloudflare = cloudflare
         self.collected_at = None
         self.blocked = False
+        self.fallback = FxEmbed() if cloudflare else None
+        self.source = None
 
     def fetch(self, user: str, client: httpx.Client) -> list[Entry]:
         self.collected_at = None
+        self.source = None
+        entries = self._primary(user, client)
+        if entries:
+            self.source = "cloudflare" if self.cloudflare else "direct"
+        elif self.fallback:
+            entries = self.fallback.fetch(user, client)
+            if entries:
+                self.source = "fxembed"
+                self.collected_at = datetime.now(timezone.utc)
+        return entries
+
+    def _primary(self, user: str, client: httpx.Client) -> list[Entry]:
         if self.blocked:
             return []
         url = f"{WORKER_URL}/{user}.json" if self.cloudflare else f"https://x.com/{user}"
@@ -671,7 +773,7 @@ def _plain_summary(text: str, limit: int = 240) -> str:
     return s[: limit - 1] + "…" if len(s) > limit else s
 
 
-PAGES_BASE = "https://melroseee-e.github.io/twitter-rss"
+PAGES_BASE = "https://xie980711-coder.github.io/twitter-rss"
 
 
 def build_rss(profile: ProfileMeta, entries: list[Entry]) -> bytes:
@@ -778,7 +880,7 @@ def build_json_feed(profile: ProfileMeta, entries: list[Entry]) -> bytes:
         "version": "https://jsonfeed.org/version/1.1",
         "title": f"{profile.full_name} (@{profile.handle}) on X",
         "home_page_url": profile.site_url,
-        "feed_url": f"https://melroseee-e.github.io/twitter-rss/{profile.handle}.json",
+        "feed_url": f"{PAGES_BASE}/{profile.handle}.json",
         "description": profile.bio,
         "icon": profile.avatar,
         "language": "en",
@@ -989,9 +1091,12 @@ def process_user(
             f"(per-source new: {per_source})"
         )
     public_entries = public_source.fetch(user, client) if public_source else []
+    source = public_source.source if public_source else None
     if outcome is not None:
         outcome.update(
-            direct_posts=len(public_entries),
+            source=source,
+            direct_posts=0 if source == "fxembed" else len(public_entries),
+            fxembed_posts=len(public_entries) if source == "fxembed" else 0,
             mirror_posts=len(entries),
             provided_posts=len(public_backfill or []) if verified_snapshot else 0,
             added_posts=0,
@@ -1026,12 +1131,18 @@ def process_user(
         if (match := re.search(r"/status/(\d+)", str(item.get("id", ""))))
     }
     mirrored_ids = {entry.id for entry in entries}
+    archived_ids = archived_xml_ids & archived_json_ids
+    newest = max(map(int, archived_ids), default=0)
+    # Allow late arrivals, but don't import old posts just because a new
+    # provider exposes a different slice of the timeline.
+    recent = datetime.now(timezone.utc) - timedelta(days=1)
     # Keep rich mirror/history versions of known posts. The public page only
     # supplies a text preview, and only absent posts need that preview.
     public_additions = [
         entry for entry in public_entries
         if entry.id not in mirrored_ids
-        and entry.id not in (archived_xml_ids & archived_json_ids)
+        and entry.id not in archived_ids
+        and (source != "fxembed" or int(entry.id) > newest or entry.published >= recent)
     ]
     picked_ids = mirrored_ids | {entry.id for entry in public_additions}
     backfill_count = 0
@@ -1123,7 +1234,7 @@ def main():
     ap.add_argument("--verbose", "-v", action="store_true")
     source = ap.add_mutually_exclusive_group()
     source.add_argument("--cloudflare", action="store_true",
-                        help="use the project's Cloudflare Worker for public X profiles")
+                        help="use the project's Cloudflare Worker with FxEmbed as fallback")
     source.add_argument("--public-only", action="store_true",
                     help="read logged-out X profiles without contacting the mirror")
     source.add_argument("--snapshot-only", type=Path,
@@ -1199,10 +1310,14 @@ def main():
                     "checked": checked,
                     "latest_post_at": latest.isoformat() if latest != oldest else None,
                 }
-            if public_source and not public_source.blocked:
+            if public_source and (not public_source.blocked or
+                                  (public_source.fallback and not public_source.fallback.blocked)):
                 time.sleep(random.uniform(1.0, 3.0))
     if args.status_report and ok:
         args.status_report.parent.mkdir(parents=True, exist_ok=True)
+        if args.cloudflare:
+            sources = {v["source"] for v in outcomes.values() if v["checked"]}
+            mode = "+".join(sorted(sources))
         report = {
             "completed_at": datetime.now(timezone.utc).isoformat(),
             "mode": mode,
