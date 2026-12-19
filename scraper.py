@@ -12,6 +12,7 @@ Output: feeds/<user>.xml (RSS 2.0 with media: namespace)
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import random
@@ -465,18 +466,37 @@ class PublicXProfiles:
         self.blocked = False
         self.fallback = FxEmbed() if cloudflare else None
         self.source = None
+        self.worker_errors = 0
+        self.worker_skips = 0
 
     def fetch(self, user: str, client: httpx.Client) -> list[Entry]:
         self.collected_at = None
         self.source = None
+        # A failing worker used to add 34 failed requests to every run.
+        # Prefer the fallback only for this run, after consecutive service
+        # failures. If it cannot serve this account, still try the worker.
+        if self.fallback and self.worker_errors >= 3 and not self.fallback.blocked:
+            entries = self._secondary(user, client)
+            if entries:
+                self.worker_skips += 1
+                return entries
+            return self._read_primary(user, client)
+        entries = self._read_primary(user, client)
+        if entries or not self.fallback:
+            return entries
+        return self._secondary(user, client)
+
+    def _secondary(self, user: str, client: httpx.Client) -> list[Entry]:
+        entries = self.fallback.fetch(user, client)
+        if entries:
+            self.source = "fxembed"
+            self.collected_at = datetime.now(timezone.utc)
+        return entries
+
+    def _read_primary(self, user: str, client: httpx.Client) -> list[Entry]:
         entries = self._primary(user, client)
         if entries:
             self.source = "cloudflare" if self.cloudflare else "direct"
-        elif self.fallback:
-            entries = self.fallback.fetch(user, client)
-            if entries:
-                self.source = "fxembed"
-                self.collected_at = datetime.now(timezone.utc)
         return entries
 
     def _primary(self, user: str, client: httpx.Client) -> list[Entry]:
@@ -489,8 +509,12 @@ class PublicXProfiles:
                 timeout=15 if self.cloudflare else 8, follow_redirects=False,
             )
         except httpx.HTTPError as exc:
+            if self.cloudflare:
+                self.worker_errors += 1
             log.warning("[public-x] %s: %s", user, type(exc).__name__)
             return []
+        if self.cloudflare:
+            self.worker_errors = self.worker_errors + 1 if response.is_server_error else 0
         if response.status_code in (403, 429):
             self.blocked = True
             log.warning("[public-x] HTTP %s; stopping direct requests for this run", response.status_code)
@@ -1206,6 +1230,12 @@ def process_user(
     return True
 
 
+def feed_revision(user: str) -> Optional[str]:
+    """Digest the published JSON bytes, including late arrivals and edits."""
+    path = FEEDS_DIR / f"{user}.json"
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
 def _parse_users_file(path: Path) -> list[tuple[str, Optional[int], bool]]:
     """Parse users.txt lines; each returns (handle, max_days_or_None, no_replies).
 
@@ -1319,6 +1349,7 @@ def main():
                 outcomes[handle] = {
                     **outcome,
                     "checked": checked,
+                    "feed_revision": feed_revision(handle),
                     "latest_post_at": latest.isoformat() if latest != oldest else None,
                 }
             if public_source and (not public_source.blocked or
@@ -1332,6 +1363,7 @@ def main():
         report = {
             "completed_at": datetime.now(timezone.utc).isoformat(),
             "mode": mode,
+            "worker_skips": public_source.worker_skips if public_source else 0,
             "checked": ok,
             "total": len(configs),
             "accounts": outcomes,
